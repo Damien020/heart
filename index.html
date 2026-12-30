@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>For Naa</title>
+<meta name="claude:search" content="An interactive love note with a glossy red 3D heart made of floating shards, framed by swaying leaves on a white background. Click the heart to break it open and reveal a message, then reassemble it.">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@300;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#2a2628;--mute:#8b8588;--red:#c90f2e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#fff;color:var(--ink);font:300 13px/1.5 Inter,system-ui,sans-serif}
+body{background:radial-gradient(ellipse at 50% 44%,#fff 35%,#f7f5f7 100%)}
+canvas,svg.tree,#leaves{position:fixed;inset:0}
+canvas{width:100%;height:100%;touch-action:none}
+svg.tree,#leaves,#note{pointer-events:none}
+svg.tree{width:min(30vw,300px);height:100%;overflow:visible}
+svg.r{left:auto;transform:scaleX(-1)}
+.sway{animation:sway 6s ease-in-out infinite alternate}
+.leaf{animation:flutter 3s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:0 50%}
+@keyframes sway{from{transform:rotate(-1.5deg)}to{transform:rotate(2deg)}}
+@keyframes flutter{from{transform:rotate(-7deg)}to{transform:rotate(8deg)}}
+#leaves{overflow:hidden}
+#leaves i{position:absolute;top:-30px;width:18px;height:10px;border-radius:100% 0;background:#9dbf94;opacity:.75;animation:drift linear infinite}
+@keyframes drift{to{transform:translate(var(--x),110vh) rotate(720deg)}}
+.hud{position:fixed;z-index:3}
+.tl{top:calc(22px + env(safe-area-inset-top,0px));left:24px}
+.tr{top:calc(24px + env(safe-area-inset-top,0px));right:24px;color:var(--mute);text-align:right;max-width:45vw}
+.bl{bottom:calc(20px + env(safe-area-inset-bottom,0px));left:24px;display:flex;gap:8px}
+h1{font:600 26px/1.1 'Cormorant Garamond',Georgia,serif;letter-spacing:.14em}
+small{color:var(--mute);font-size:11px}
+button{font:inherit;color:var(--ink);background:#ffffffcc;border:1px solid #ddd6d9;border-radius:30px;padding:8px 16px;cursor:pointer;transition:border-color .3s,color .3s}
+button:hover,button:focus-visible{border-color:var(--red);color:var(--red)}
+#note{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:70px 26px;visibility:hidden;transition:visibility 0s 1s}
+#note.on{visibility:visible;transition:none}
+#card{max-width:600px;text-align:center;padding:44px 34px;font:500 clamp(18px,2.6vmin,25px)/1.55 'Cormorant Garamond',Georgia,serif;background:radial-gradient(closest-side,#fffffff5 62%,#ffffffc0 80%,#fff0);opacity:0;transition:opacity 1s}
+.on #card{opacity:1}
+#card span{display:inline-block;opacity:0;transform:translateY(28px);filter:blur(5px);transition:.5s}
+.on #card span{opacity:1;transform:none;filter:none;transition:.9s cubic-bezier(.2,.7,.2,1) var(--d)}
+#card p+p{margin-top:1em;font-style:italic;color:var(--red)}
+#close{margin-top:8px;opacity:0;transition:opacity .6s}
+.on #close{opacity:1;pointer-events:auto;transition-delay:1.5s}
+#open{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);opacity:0;pointer-events:none;z-index:3}
+#open:focus-visible{opacity:1}
+@media(max-aspect-ratio:4/5){
+#note{justify-content:flex-end;padding:0 16px calc(14px + env(safe-area-inset-bottom,0px))}
+#card{padding:0 6px;font-size:clamp(15px,2.3vh,19px);line-height:1.4;background:none;text-shadow:0 0 8px #fff,0 0 4px #fff}
+body.open .bl{visibility:hidden}
+}
+@media(prefers-reduced-motion:reduce){.sway,.leaf,#leaves{animation:none;display:revert}#leaves{display:none}#card span{transform:none;filter:none}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A red heart with the name Naa Namiley"></canvas>
+<div id="leaves"></div>
+<header class="hud tl"><h1>FOR NAA</h1><small>// Love Note • 2026</small></header>
+<div class="hud tr" id="hint">Click the heart to open</div>
+<div class="hud bl"><button id="reset">Reset Heart</button><button id="snd" aria-pressed="false">Sound off</button></div>
+<button id="open">Open the heart</button>
+<div id="note" aria-live="polite">
+  <div id="card">
+    <p>I am glad you are a part of my life, and this is to show how deeply I love and cherish you, Naa. I will always be there for you and do everything to make you happy—just like I hope I'm making you smile right now while you see this.</p>
+    <p>From your heart, Damien.</p>
+  </div>
+  <button id="close">Close / Reassemble</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), rnd=(a,b)=>a+Math.random()*(b-a);
+
+/* framing branches */
+for(const side of ['l','r']){
+  let s='';
+  [[60,170,-20],[330,120,10],[610,190,-35],[880,150,-70]].forEach(([y,len,dy],b)=>{
+    let g=`<path d="M-20 ${y} Q${len*.5} ${y+dy*.2} ${len} ${y+dy}" fill="none" stroke="#a89c94" stroke-width="2.5" stroke-linecap="round"/>`;
+    for(let i=1;i<=9;i++){
+      const t=i/9, x=(1-t)**2*-20+2*t*(1-t)*len*.5+t*t*len, py=(1-t)**2*y+2*t*(1-t)*(y+dy*.2)+t*t*(y+dy);
+      const a=i==9?-10:(i%2?-48:42)+rnd(-12,12), k=rnd(.7,1.2);
+      g+=`<g transform="translate(${x} ${py}) rotate(${a}) scale(${k})"><path class="leaf" style="animation-delay:${-rnd(0,5)}s" d="M0 0Q18-17 46 0Q18 17 0 0" fill="${['#8fb687','#a9c99c','#7ea67c','#c2d9b6'][i%4]}" opacity=".9"/></g>`;
+    }
+    s+=`<g class="sway" style="transform-origin:0 ${y}px;animation-delay:${-b*1.7}s">${g}</g>`;
+  });
+  document.body.insertAdjacentHTML('beforeend',`<svg class="tree ${side}" viewBox="0 0 300 1000" preserveAspectRatio="xMinYMid slice" aria-hidden="true">${s}</svg>`);
+}
+for(let i=0;i<9;i++){
+  const l=document.createElement('i');
+  l.style.cssText=`left:${rnd(0,100)}%;--x:${rnd(-25,25)}vw;animation-duration:${rnd(12,22)}s;animation-delay:${-rnd(0,20)}s`;
+  $('leaves').appendChild(l);
+}
+
+/* word-by-word reveal */
+let n=0;
+document.querySelectorAll('#card p').forEach(p=>{
+  p.innerHTML=p.textContent.split(' ').map(w=>`<span style="--d:${(.5+n++*.055).toFixed(2)}s">${w}</span>`).join(' ');
+});
+
+let open=false;
+function setOpen(v){
+  open=v;
+  document.body.classList.toggle('open',v);
+  $('note').classList.toggle('on',v);
+  $('hint').textContent=v?'Click outside the words to close':'Click the heart to open';
+  $('open').disabled=v;
+}
+$('open').onclick=()=>setOpen(true);
+$('close').onclick=()=>setOpen(false);
+addEventListener('keydown',e=>{if(e.key==='Escape')setOpen(false)});
+
+/* soft ambient pad */
+let ac,master,playing=false;
+$('snd').onclick=()=>{
+  if(!ac){
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    master=ac.createGain();master.gain.value=0;master.connect(ac.destination);
+    /* slow music-box waltz of chords with a soft echo */
+    const echo=ac.createDelay(),back=ac.createGain();
+    echo.delayTime.value=.45;back.gain.value=.32;
+    master.connect(echo);echo.connect(back);back.connect(echo);back.connect(ac.destination);
+    const tone=(midi,at,len,vol,attack)=>{
+      const o=ac.createOscillator(),g=ac.createGain();
+      o.frequency.value=440*Math.pow(2,(midi-69)/12);
+      g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(vol,at+attack);
+      g.gain.exponentialRampToValueAtTime(.001,at+len);
+      o.connect(g);g.connect(master);o.start(at);o.stop(at+len);
+    };
+    const chords=[[50,57,66,69,73,78],[47,54,66,69,74,78],[43,50,66,71,74,78],[45,52,64,69,73,76]];
+    let bar=0,next=ac.currentTime+.1;
+    setInterval(()=>{
+      if(!playing||next>ac.currentTime+1)return;
+      next=Math.max(next,ac.currentTime+.1);
+      const c=chords[bar++%4];
+      tone(c[0],next,5.5,.16,1.2);tone(c[1],next,5.5,.1,1.5);
+      [2,3,4,5,4,3].forEach((i,k)=>{
+        tone(c[i],next+k*.8,2.6,.2,.02);tone(c[i]+12,next+k*.8,1.4,.04,.01);
+      });
+      next+=4.8;
+    },300);
+  }
+  playing=!playing;ac.resume();
+  master.gain.setTargetAtTime(playing?.5:0,ac.currentTime,.8);
+  $('snd').textContent=playing?'Sound on':'Sound off';
+  $('snd').setAttribute('aria-pressed',playing);
+};
+
+/* 3D */
+try{init()}catch(e){$('hint').textContent='3D is unavailable here. Tap to read the note.';$('c').onclick=()=>setOpen(true);$('open').style.opacity=1;$('open').style.pointerEvents='auto'}
+
+function init(){
+const T=THREE, V=T.Vector3, S=1.7;
+const renderer=new T.WebGLRenderer({canvas:$('c'),antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputEncoding=T.sRGBEncoding;
+const scene=new T.Scene(), cam=new T.PerspectiveCamera(35,1,.1,100);
+const lin=h=>new T.Color(h).convertSRGBToLinear();
+
+/* studio reflections for the gloss */
+const env=new T.Scene();env.background=new T.Color(.35,.3,.32);
+[[0,8,2,9,1,6,3],[-8,2,3,1,9,4,2],[8,0,-2,1,8,3,1.3],[3,2,9,3,3,1,1.6]].forEach(([x,y,z,w,h,d,i])=>{
+  const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({color:new T.Color(i,i,i)}));m.position.set(x,y,z);env.add(m);
+});
+scene.environment=new T.PMREMGenerator(renderer).fromScene(env,.04).texture;
+const key=new T.DirectionalLight(0xffffff,.8);key.position.set(3,5,6);scene.add(key,new T.AmbientLight(0xffffff,.15));
+const core=new T.PointLight(0xffb27a,0,9);
+
+/* implicit heart surface */
+const f=(x,y,z)=>(x*x+2.25*z*z+y*y-1)**3-(x*x+.1125*z*z)*y*y*y;
+const surf=d=>{let a=0,b=2;for(let i=0;i<22;i++){const m=(a+b)/2;f(d.x*m,d.y*m,d.z*m)<0?a=m:b=m}return d.clone().multiplyScalar(a)};
+const normal=p=>{const e=1e-3,{x,y,z}=p;return new V(f(x+e,y,z)-f(x-e,y,z),f(x,y+e,z)-f(x,y-e,z),f(x,y,z+e)-f(x,y,z-e)).normalize()};
+
+/* split into interlocking shards */
+const N=46, seeds=[...Array(N)].map((_,i)=>{const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.39996;return new V(Math.cos(a)*r,y,Math.sin(a)*r)});
+const src=new T.IcosahedronGeometry(1,23).attributes.position, groups=seeds.map(()=>[]), cache={};
+const vert=i=>{const d=new V().fromBufferAttribute(src,i).normalize(),k=d.toArray().map(v=>v.toFixed(4)).join();
+  if(!cache[k]){const p=surf(d);cache[k]={k,p:p.clone().multiplyScalar(S),n:normal(p)}}return cache[k]};
+for(let i=0;i<src.count;i+=3){
+  const tri=[vert(i),vert(i+1),vert(i+2)], c=tri[0].p.clone().add(tri[1].p).add(tri[2].p).normalize();
+  let best=0;seeds.forEach((s,j)=>{if(s.dot(c)>seeds[best].dot(c))best=j});
+  groups[best].push(tri);
+}
+const heart=new T.Group();scene.add(heart);heart.add(core);
+const mat=new T.MeshPhysicalMaterial({color:lin('#d80c2e'),roughness:.17,metalness:.15,clearcoat:1,clearcoatRoughness:.08,side:T.DoubleSide});
+const shards=groups.filter(g=>g.length).map(g=>{
+  const c=new V(), pos=[], nor=[], edges={};
+  g.forEach(t=>t.forEach(v=>c.add(v.p)));c.divideScalar(g.length*3);
+  const put=(p,no)=>{pos.push(p.x-c.x,p.y-c.y,p.z-c.z);nor.push(no.x,no.y,no.z)};
+  const inner=v=>v.p.clone().multiplyScalar(.76);
+  g.forEach(t=>{
+    t.forEach(v=>put(v.p,v.n));
+    [0,2,1].forEach(i=>put(inner(t[i]),t[i].n.clone().negate()));
+    for(let i=0;i<3;i++){const a=t[i],b=t[(i+1)%3],k=[a.k,b.k].sort().join('|');edges[k]?delete edges[k]:edges[k]=[a,b]}
+  });
+  Object.values(edges).forEach(([a,b])=>{
+    const q=[b.p,a.p,inner(a),b.p,inner(a),inner(b)];
+    const no=q[1].clone().sub(q[0]).cross(q[2].clone().sub(q[0])).normalize();
+    q.forEach(p=>put(p,no));
+  });
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute('normal',new T.Float32BufferAttribute(nor,3));
+  const m=new T.Mesh(geo,mat);m.position.copy(c);heart.add(m);
+  return {m,c,push:new V(),dir:c.clone().normalize(),far:rnd(.8,1.5),spin:new V(rnd(-1.4,1.4),rnd(-1.4,1.4),rnd(-1.4,1.4)),ph:rnd(0,6)};
+});
+
+/* hover wireframe */
+const pts=[];
+shards.forEach((a,i)=>shards.slice(i+1).forEach(b=>{if(a.c.distanceTo(b.c)<.95)pts.push(a.c.clone().multiplyScalar(1.09),b.c.clone().multiplyScalar(1.09))}));
+const lineMat=new T.LineBasicMaterial({color:0xffd5da,transparent:true,opacity:0});
+const dotMat=new T.PointsMaterial({color:0xffffff,size:.055,transparent:true,opacity:0});
+const wg=new T.BufferGeometry().setFromPoints(pts);
+heart.add(new T.LineSegments(wg,lineMat),new T.Points(wg,dotMat));
+
+/* embossed name, curved onto front and back */
+const cv=document.createElement('canvas');cv.width=1024;cv.height=256;
+const tex=new T.CanvasTexture(cv);tex.encoding=T.sRGBEncoding;tex.anisotropy=8;
+const draw=()=>{const x=cv.getContext('2d');x.clearRect(0,0,1024,256);x.font="italic 500 170px 'Cormorant Garamond',Georgia,serif";x.textAlign='center';x.textBaseline='middle';
+  [[5,7,'#5c0012'],[-2,-2,'#ffb9c4'],[0,0,'#fff']].forEach(([dx,dy,col])=>{x.fillStyle=col;x.fillText('Naa Namiley',512+dx,128+dy,960)});tex.needsUpdate=true};
+draw();document.fonts&&document.fonts.load("italic 500 170px 'Cormorant Garamond'").then(draw,()=>{});
+const nameMat=new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false});
+for(const side of [1,-1]){
+  const g=new T.PlaneGeometry(1.8*S,.45*S,60,14),p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i)/S,y=p.getY(i)/S+.12;let a=0,b=1;
+    for(let j=0;j<20;j++){const m=(a+b)/2;f(x,y,m)<0?a=m:b=m}
+    p.setXYZ(i,x*S*side,y*S,(a*S+.045)*side);
+  }
+  heart.add(new T.Mesh(g,nameMat));
+}
+
+/* warm core glow */
+const gc=document.createElement('canvas');gc.width=gc.height=256;
+const gx=gc.getContext('2d'),gr=gx.createRadialGradient(128,128,0,128,128,128);
+gr.addColorStop(0,'#fff3d6');gr.addColorStop(.25,'#ffc08acc');gr.addColorStop(.6,'#ff7a8a44');gr.addColorStop(1,'#ff7a8a00');
+gx.fillStyle=gr;gx.fillRect(0,0,256,256);
+const glow=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(gc),transparent:true,opacity:0,depthWrite:false}));
+scene.add(glow);
+
+function size(){
+  const w=$('c').clientWidth,h=$('c').clientHeight,a=w/h;
+  renderer.setSize(w,h,false);cam.aspect=a;
+  cam.position.z=Math.max(10,3.9/(.63*a*.72));cam.updateProjectionMatrix();
+}
+addEventListener('resize',size);size();
+
+const ray=new T.Raycaster(),mouse=new T.Vector2(9,9);
+let hover=false,down;
+const aim=e=>mouse.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
+const hit=()=>{ray.setFromCamera(mouse,cam);return ray.intersectObjects(shards.map(s=>s.m)).length>0};
+$('c').addEventListener('pointermove',aim);
+$('c').addEventListener('pointerleave',()=>mouse.set(9,9));
+$('c').addEventListener('pointerdown',e=>{aim(e);down=[e.clientX,e.clientY]});
+$('c').addEventListener('pointerup',e=>{
+  if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>10)return;
+  aim(e);
+  if(open){
+    const r=$('card').getBoundingClientRect();
+    if(!(e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom))setOpen(false);
+  }else if(hit())setOpen(true);
+  if(e.pointerType==='touch')mouse.set(9,9);
+});
+
+let t=0,last=performance.now(),p=0,angle=-.5,line=0;
+$('reset').onclick=()=>{setOpen(false);angle=0};
+const ease=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+(function loop(now){
+  requestAnimationFrame(loop);
+  const dt=Math.min((now-last)/1000||0,.05);last=now;t+=dt;
+  p=Math.max(0,Math.min(1,p+(open?dt/1.8:-dt/1.4)));
+  const e=ease(p), wide=Math.min(1.5,Math.max(.6,cam.aspect));
+  /* lingers facing the name */
+  angle+=dt*(open?.18:(.16+.9*Math.abs(Math.sin(angle)))*(hover?.3:1));
+  heart.rotation.y=angle;
+  heart.position.y=Math.sin(t*1.2)*.12;
+  const beat=1+(1-e)*.018*Math.pow(Math.max(0,Math.sin(t*2.6)),8);
+  heart.scale.setScalar(beat);
+  heart.updateMatrixWorld();
+  /* on tall screens the opened heart rises above the message */
+  const tall=cam.aspect<.8,cw=$('c').clientWidth,ch=$('c').clientHeight;
+  if(tall)cam.setViewOffset(cw,ch,0,ch*.21*e,cw,ch);else if(cam.view)cam.clearViewOffset();
+  shards.forEach(s=>{
+    /* push outward in screen space so the centre stays clear while turning */
+    const w=s.dir.clone().applyAxisAngle(new V(0,1,0),angle);
+    const off=new V(w.x*(tall?.4:wide*1.25),w.y*(tall?.45:1.5),w.z*.6).multiplyScalar(s.far*1.25*e).applyAxisAngle(new V(0,1,0),-angle);
+    s.m.position.copy(s.c).add(off);
+    s.m.position.y+=Math.sin(t+s.ph)*.12*e;
+    s.m.rotation.set(s.spin.x*e+Math.sin(t*.7+s.ph)*.25*e,s.spin.y*e+Math.cos(t*.5+s.ph)*.25*e,s.spin.z*e);
+    s.m.scale.setScalar(1-.25*e);
+    /* shards move away from the cursor or finger once open */
+    const q=s.m.position.clone().applyMatrix4(heart.matrixWorld).project(cam);
+    const dx=(q.x-mouse.x)*cam.aspect,dy=q.y-mouse.y,d=Math.hypot(dx,dy)||1;
+    const k=Math.pow(Math.max(0,1-d/.55),2)*e*1.6;
+    s.push.lerp(new V(dx/d*k,dy/d*k,0),Math.min(1,dt*6));
+    s.m.position.add(s.push.clone().applyAxisAngle(new V(0,1,0),-angle));
+    s.m.rotation.x+=s.push.length()*1.5;
+    s.m.rotation.y+=s.push.length();
+  });
+  hover=!open&&hit();
+  $('c').style.cursor=hover?'pointer':'default';
+  line+=((hover?1:0)-line)*Math.min(1,dt*7);
+  lineMat.opacity=line*.8;dotMat.opacity=line;
+  nameMat.opacity=Math.max(0,1-p*3);
+  core.intensity=e*3;
+  glow.material.opacity=e*.9;
+  glow.position.y=heart.position.y;
+  glow.material.opacity*=tall?.7:1;
+  glow.scale.setScalar(2+e*(5+Math.sin(t*2)*.3));
+  renderer.render(scene,cam);
+})(last);
+}
+</script>
+</body>
+</html>
